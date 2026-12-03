@@ -13,6 +13,9 @@ public sealed class SlotInspectionProgress
     public int SlotIndex { get; init; }
     public double Value { get; init; }
     public bool IsNg { get; init; }
+
+    /// <summary>演算法沒框到磨面（沒有綠色輪廓）。UI 用它把 Slot 編號區塊顯示成紅色。</summary>
+    public bool NoDetection { get; init; }
     public double MeanIntensity { get; init; }
     public double DistanceToRoiCenter { get; init; }
     public IReadOnlyList<System.Drawing.Rectangle> DefectBoundingBoxes { get; init; } = [];

@@ -215,7 +215,7 @@
                         </BeginStoryboard>
                     </EventTrigger>
                 </Border.Triggers>
-                <TextBlock Text="⚠ 緊急停止（EMO）已觸發！機台動作已中斷，請確認安全並復歸 EMO 後，重新執行原點賦歸"
+                <TextBlock Text="⚠ 緊急停止（EMO）已觸發！機台動作已中斷，請確認安全並復歸 EMO 後，重新執行原點復歸"
                            Foreground="White" FontSize="22" FontWeight="Bold"
                            HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center"/>
             </Border>
@@ -407,7 +407,7 @@
                                     Style="{StaticResource StateButtonStyle}"
                                     Background="#DAE8FC" FontSize="11" Padding="10,4"
                                     FontWeight="Bold" ToolTip="Config + Servo 激磁 + PLC 連線"/>
-                            <Button Grid.Column="1" Content="🏠 原點賦歸"
+                            <Button Grid.Column="1" Content="🏠 原點復歸"
                                     Command="{Binding HomeCommand}"
                                     Style="{StaticResource StateButtonStyle}"
                                     Background="#D5E8D4" FontSize="11" Padding="10,4"

@@ -21,8 +21,27 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - ⚠️ **已知問題（2026-09-01 發現，尚未修）**：`bumperHeight.sln` 的方案組態對應設定有誤，選 `Debug-Sim` 組態建置時，主程式 `Slot_Inspection.csproj` 實際被對應成 `Debug`（不是 `Debug-Sim`），`DEBUG_SIM` 常數根本沒有定義到主程式裡，`SimulationMode` 不會預設 `true`。要在無硬體開發機上測試模擬模式，目前只能用 `Debug` 組態建置，登入後在 UI 手動勾選「模擬模式」（僅 Admin、非執行中可切換），不要依賴 `Debug-Sim` 組態自動生效
 - 只建置純 net8 子專案（Machine.Core、PLC_IO 等）時 `dotnet build` 可用；但主程式 `Slot_Inspection.csproj` 依賴 TestALG，仍需走 MSBuild
 - 執行：`Slot_Inspection\bin\Debug\net8.0-windows\Slot_Inspection.exe`
-- 本 repo **沒有單元測試專案**；`TestALG` 是獨立的演算法測試 GUI 工具，不是測試專案
+- 自動測試專案是 `Slot_Inspection.Tests`（xUnit，2026-11-27 起）；`TestALG` 是獨立的演算法測試 GUI 工具，**不是**測試專案。見下方「自動測試」
 - 主視窗標題列與程式啟動時的 log 開頭會顯示版本號（`Slot_Inspection.csproj` 的 `InformationalVersion`，格式為建置當下日期），每次重新建置都會自動更新，部署後可以直接看標題列確認機台上是不是最新版本，不用每次都做 MD5 比對
+
+## 自動測試
+
+測試專案 `Slot_Inspection.Tests`（xUnit，已加進 `bumperHeight.sln`，整個 solution 建置時會一併建置）。**改到安全相關邏輯（Z 安全高度、Y 軸保護）或 Slot 判定/顯示邏輯時，要同步補/改測試。**
+
+```powershell
+.\Scripts\run_tests.ps1             # 用 MSBuild 建置並跑全部測試（主程式依賴 TestALG，不能用 dotnet build）
+.\Scripts\run_tests.ps1 -NoBuild    # 已建置過，只跑測試
+```
+
+- **`deploy.ps1` 有測試關卡**：測試沒全過、或測試跑的 `Slot_Inspection.dll`/`Machine.Core.dll` 跟要部署的不是同一份（MD5 不同，代表建置後沒重新建置整個 solution），一律拒絕部署。緊急才用 `-SkipTests` 略過，`-Preview` 不受影響
+- **為了能測試而抽出來的類別**（純邏輯、不碰硬體，之後新增安全規則照這個模式寫）：
+  - `SlotJudge`（Models）：Slot 的 NG 判定（沒框到磨面 ＝ NG，或數值超出上下限）
+  - `SlotReportApplier`（Models）：把流程回報套用到畫面 Slot（`ApplyFull` / `ApplyDryRun`），釘住「Value == 0 的回報何時略過」；MainViewModel 不要再自己寫這段
+- **測試用假軸**在 `Slot_Inspection.Tests\Fakes\`：`FakeAxis`（記錄被呼叫的指令）
+- 測試要快：不要在測試裡用 `Task.Delay(1)`（Windows 計時器最小單位約 15ms，會被拖慢），要「不等待」傳 `TimeSpan.Zero`
+- WPF 專案預設**不會**自動引入 `System.IO`（會跟 WPF 的 `Path` 撞名），測試檔要用 `File`/`Path` 請自己加 `using System.IO;`
+- 讀寫同一份設定檔（`Config\*.json`）的測試要放進同一個 `[Collection("...")]`，避免平行執行時互相踩檔案（目前沒有這類測試）
+- **自動測試證明不了「實體不會撞機」**，只證明「前提成立時，邏輯照設計運作」；軸的實際動作要在實機確認
 
 ## 部署到機台測試
 
@@ -55,7 +74,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **每次部署完，用 `Get-FileHash -Algorithm MD5` 比對本機建置輸出跟機台上同一份 DLL/EXE 的雜湊值**，兩邊一致才算部署完成，不能只看 robocopy 沒報錯——曾經遇過檔案被鎖住導致 robocopy FAILED 卻沒即時注意到
 
 ### 沒辦法直接連機台時：改用小包裹請人代為更新
-如果暫時連不上 `\\DESKTOP-0CCMP1C\Software`（人不在現場、網路不通等），可以改成：只把「這次修改實際變動到的專案」對應的輸出檔案（`.dll`/`.exe`/`.pdb`，比對 `git diff --stat` 就知道動到哪些專案）打包成一個小 zip（通常幾百 KB 到 1MB，不用整包 `bin\Debug\net8.0-windows`），存到 `給客服的資料\` 這個資料夾，附上文字說明「確認沒有殘留執行中的 exe → 解壓縮覆蓋同名檔案 → 重開程式確認標題列版本號」，交給能到現場的人（客服/同事）代為覆蓋更新，不需要對方有這個 repo 或建置環境。
+如果暫時連不上 `\\DESKTOP-0CCMP1C\Software`（人不在現場、網路不通等），可以改成：只把「這次修改實際變動到的專案」對應的輸出檔案（`.dll`/`.exe`/`.pdb`，比對 `git diff --stat` 就知道動到哪些專案）打包成一個小 zip（通常幾百 KB 到 1MB，不用整包 `bin\Debug\net8.0-windows`），存到 `非程式資料\給客服的資料\` 這個資料夾（完整路徑 `D:\Programs\Slot_Inspection_最新版\非程式資料\給客服的資料\`，**不是** repo 根目錄；打包前先確認這個資料夾存在，不要在根目錄另建同名資料夾），附上文字說明「確認沒有殘留執行中的 exe → 解壓縮覆蓋同名檔案 → 重開程式確認標題列版本號」，交給能到現場的人（客服/同事）代為覆蓋更新，不需要對方有這個 repo 或建置環境。
+
+zip 命名與內容慣例：檔名 `Slot_Inspection_<功能摘要>_<yyyyMMdd>.zip`，裡面放 `files\`（要覆蓋的 `.dll`/`.exe`/`.pdb`）加上 `更新說明.txt`（更新內容、更新步驟、更新後簡單確認），可參考資料夾內既有的 zip。
 
 ## Git Remote
 

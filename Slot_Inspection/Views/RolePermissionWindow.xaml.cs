@@ -28,7 +28,7 @@ public partial class RolePermissionWindow : Window
     [
         (Permission.Run, "RUN（開始量測）"),
         (Permission.Stop, "STOP"),
-        (Permission.Home, "原點賦歸"),
+        (Permission.Home, "原點復歸"),
         (Permission.InitDevices, "初始化設備"),
         (Permission.ReadBarcode, "讀取條碼"),
         (Permission.MoveToPickPosition, "移至取料位"),

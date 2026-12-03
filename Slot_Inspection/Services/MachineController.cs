@@ -820,7 +820,7 @@ public sealed class MachineController : IDisposable
     }
 
     /// <summary>
-    /// 裝置初始化（不含原點賦歸）：Config + Servo 激磁 + PLC 連線。
+    /// 裝置初始化（不含原點復歸）：Config + Servo 激磁 + PLC 連線。
     /// </summary>
     public async Task<MachineInitResult> InitializeDevicesAsync(
         IProgress<string>? progress = null,
@@ -890,7 +890,7 @@ public sealed class MachineController : IDisposable
     }
 
     /// <summary>
-    /// 原點賦歸（所有軸回原點）。需在裝置初始化完成後呼叫。
+    /// 原點復歸（所有軸回原點）。需在裝置初始化完成後呼叫。
     /// </summary>
     public async Task<MachineInitResult> HomeAllAxesPublicAsync(
         IProgress<string>? progress = null,
@@ -1504,7 +1504,7 @@ public sealed class MachineController : IDisposable
             }
 
             // ── 等 ZL/ZR/X 完成，逾時才安全讓 Y 動 ──
-            // Delta 驅動器的 Home() 是把賦歸路徑整個交給驅動器內部搜尋（P5.007 觸發），
+            // Delta 驅動器的 Home() 是把復歸路徑整個交給驅動器內部搜尋（P5.007 觸發），
             // 軟體無法控制它下降多少，因此在等待期間即時監控 ZL/ZR 實際位置，
             // 逼近拍照高度（撞機風險區）就立即停軸，避免撞到載台上的板子。
             bool nonYDone = await WaitHomeWithSafetyAsync(nonYAxes, _axisHomeTimeout, ct, BuildZHomeDangerThresholds());
@@ -1532,7 +1532,7 @@ public sealed class MachineController : IDisposable
                     _logger.Warn($"{axisName} ORG not confirmed");
                 if (axis.GetAlarm())
                 {
-                    Alarms.Raise($"AxisAlarm:{axisName}", $"{axisName} 原點賦歸後仍有警報");
+                    Alarms.Raise($"AxisAlarm:{axisName}", $"{axisName} 原點復歸後仍有警報");
                     return DeviceInitResult.Fail(name, $"{axisName} alarm after home");
                 }
                 Alarms.Clear($"AxisAlarm:{axisName}");
@@ -1555,16 +1555,16 @@ public sealed class MachineController : IDisposable
     }
 
     /// <summary>
-    /// ZL/ZR 原點賦歸期間允許下降的安全餘裕（mm）。
+    /// ZL/ZR 原點復歸期間允許下降的安全餘裕（mm）。
     /// Delta 驅動器 Home() 內部搜尋路徑會下降多少不受軟體控制，
     /// 只能監控實際位置，逼近拍照高度前先停軸。
     /// </summary>
     private const double HomeDescentSafetyMarginMm = 3.0;
 
     /// <summary>
-    /// 計算 ZL/ZR 原點賦歸期間的下降安全上限：
+    /// 計算 ZL/ZR 原點復歸期間的下降安全上限：
     /// 取 R組/L組 CameraHeight（拍照高度，即撞機風險區）中較保守（較小）的值，再扣安全餘裕。
-    /// 賦歸當下不一定知道是哪一組載台，所以用兩組中較危險的當基準。
+    /// 復歸當下不一定知道是哪一組載台，所以用兩組中較危險的當基準。
     /// </summary>
     private Dictionary<string, double> BuildZHomeDangerThresholds()
     {
@@ -1576,7 +1576,7 @@ public sealed class MachineController : IDisposable
     }
 
     /// <summary>
-    /// 等待所有軸完成原點賦歸，並同時監控 X7 光閘訊號。
+    /// 等待所有軸完成原點復歸，並同時監控 X7 光閘訊號。
     /// X7=0 → 立即停軸 → 等待 X10=1（上升邊緣）→ 重新發出 Home 指令 → 繼續等待。
     /// 若提供 zDangerThresholds，會同時監控對應軸的實際位置，逼近危險高度立即停軸並回傳 false。
     /// </summary>
@@ -1604,9 +1604,9 @@ public sealed class MachineController : IDisposable
                         foreach (var n in nonYAxes)
                             if (Axes.TryGetValue(n, out var ax)) try { ax.MotStop(isImmediate: true); } catch { }
 
-                        _logger.Error($"[Home] {axisName} 原點賦歸下降超出安全範圍（實際={pos:F2} mm，上限={dangerLimit:F2} mm），已緊急停止");
+                        _logger.Error($"[Home] {axisName} 原點復歸下降超出安全範圍（實際={pos:F2} mm，上限={dangerLimit:F2} mm），已緊急停止");
                         Alarms.Raise($"AxisHomeDanger:{axisName}",
-                            $"{axisName} 原點賦歸下降超出安全範圍（實際={pos:F2} mm），已緊急停止，請人工確認後再重新賦歸");
+                            $"{axisName} 原點復歸下降超出安全範圍（實際={pos:F2} mm），已緊急停止，請人工確認後再重新復歸");
                         return false;
                     }
                 }
@@ -2476,6 +2476,8 @@ public sealed class MachineController : IDisposable
         double detectedAreaL = 0.0;
         bool isNgR = false;
         bool isNgL = false;
+        bool noDetectionR = false;   // 演算法沒框到磨面（沒有綠色輪廓）
+        bool noDetectionL = false;
         double meanIntensityR = 0.0;
         double meanIntensityL = 0.0;
         double distanceToRoiCenterR = 0.0;
@@ -2506,11 +2508,15 @@ public sealed class MachineController : IDisposable
         // 寫入 CSV（FoupID=barcode，BumperPosition=相機編號，Layer=純數字，Value 已換算）→ 畫線圖存檔 → 準備畫面影像。
         // 一律在這條流程上依序呼叫（先 R 後 L），CSV 列的順序跟舊行為一樣固定。
         (double Area, bool IsNg, double Mean, double Dist, IReadOnlyList<System.Drawing.Rectangle> Boxes,
-            System.Windows.Media.Imaging.BitmapSource? UiImage) FinishSide(SideAnalysis a, ICamera cam, IntPtr buf0, string camName, string sideTag)
+            System.Windows.Media.Imaging.BitmapSource? UiImage, bool NoDetection) FinishSide(SideAnalysis a, ICamera cam, IntPtr buf0, string camName, string sideTag)
         {
             anySaved = true;
             double area = a.Alg.DetectedArea;
-            bool isNg = area < _config.ValueLimitLow || area > _config.ValueLimitHigh;
+            // 沒框到磨面（圖上沒有綠色輪廓）一律 NG：面積此時是 0，若下限剛好是 0 只看數值會被誤判 OK
+            bool noDetection = a.Alg.Success && a.Alg.NoDetection;
+            bool isNg = SlotJudge.IsNg(noDetection, area, _config.ValueLimitLow, _config.ValueLimitHigh);
+            if (noDetection)
+                _logger.Warn($"[DryRun] {slotLabel} {sideTag} 演算法沒框到磨面（無綠色輪廓），判定 NG");
             InspectionResultWriter.WriteSlotResult(
                 barcodeId,
                 area,
@@ -2546,7 +2552,7 @@ public sealed class MachineController : IDisposable
                 _logger.Warn($"[DryRun] {slotLabel} {sideTag} ALG 失敗({a.Alg.Message})，顯示原圖");
                 uiImage = BufferToBitmapSource(cam, buf0, _config.GetRoi(camName));
             }
-            return (area, isNg, a.Alg.MeanIntensity, a.Alg.DistanceToRoiCenter, a.Alg.DefectBoundingBoxes, uiImage);
+            return (area, isNg, a.Alg.MeanIntensity, a.Alg.DistanceToRoiCenter, a.Alg.DefectBoundingBoxes, uiImage, noDetection);
         }
 
         // 左右兩張：預設依序（先右後左，跟舊行為一樣）；ParallelAiAnalysis=true 時「存原圖+AI 分析」兩張同時進行，
@@ -2564,10 +2570,10 @@ public sealed class MachineController : IDisposable
 
             var swFinish = System.Diagnostics.Stopwatch.StartNew();
             if (anaR != null)
-                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight) =
+                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR) =
                     FinishSide(anaR, _cameraRight!, bufRight![0], camRight, "R");
             if (anaL != null)
-                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft) =
+                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL) =
                     FinishSide(anaL, _cameraLeft!, bufLeft![0], camLeft, "L");
             finishMs += swFinish.ElapsedMilliseconds;
         }
@@ -2577,7 +2583,7 @@ public sealed class MachineController : IDisposable
             if (anaR != null)
             {
                 var swFinishR = System.Diagnostics.Stopwatch.StartNew();
-                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight) =
+                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR) =
                     FinishSide(anaR, _cameraRight!, bufRight![0], camRight, "R");
                 finishMs += swFinishR.ElapsedMilliseconds;
             }
@@ -2586,7 +2592,7 @@ public sealed class MachineController : IDisposable
             if (anaL != null)
             {
                 var swFinishL = System.Diagnostics.Stopwatch.StartNew();
-                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft) =
+                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL) =
                     FinishSide(anaL, _cameraLeft!, bufLeft![0], camLeft, "L");
                 finishMs += swFinishL.ElapsedMilliseconds;
             }
@@ -2606,6 +2612,7 @@ public sealed class MachineController : IDisposable
                     SlotIndex = slotIndex,
                     Value = detectedAreaL,
                     IsNg = isNgL,
+                    NoDetection = noDetectionL,
                     MeanIntensity = meanIntensityL,
                     DistanceToRoiCenter = distanceToRoiCenterL,
                     DefectBoundingBoxes = defectBoxesL,
@@ -2622,6 +2629,7 @@ public sealed class MachineController : IDisposable
                     SlotIndex = slotIndex,
                     Value = detectedAreaR,
                     IsNg = isNgR,
+                    NoDetection = noDetectionR,
                     MeanIntensity = meanIntensityR,
                     DistanceToRoiCenter = distanceToRoiCenterR,
                     DefectBoundingBoxes = defectBoxesR,

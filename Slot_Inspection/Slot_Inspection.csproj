@@ -23,6 +23,11 @@
     <Optimize>false</Optimize>
   </PropertyGroup>
 
+  <!-- 讓測試專案（Slot_Inspection.Tests）能存取 internal 類別，例如 ZSafeGuardedYAxis。 -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="Slot_Inspection.Tests" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Emgu.CV" Version="4.12.0.5764" />
     <PackageReference Include="Emgu.CV.runtime.windows" Version="4.12.0.5764" />

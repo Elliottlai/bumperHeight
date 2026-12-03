@@ -336,7 +336,10 @@ public sealed class BumperAlgService
                 $"RoiCenter={(roiCenter.HasValue ? $"({roiCenter.Value.X:F0},{roiCenter.Value.Y:F0})來自{jsonKey}.json" : "找不到，改用影像正中心頂替")}");
 
             return new BumperAlgResult(true, mapped.IsNg, mapped.IsNg ? "NG" : "OK", bitmapSource,
-                detectedArea, null, mapped.MeanIntensity, mapped.DistanceToRoiCenter, mapped.DefectBoxes);
+                detectedArea, null, mapped.MeanIntensity, mapped.DistanceToRoiCenter, mapped.DefectBoxes)
+            {
+                NoDetection = !results.Any(r => r.ClassName == "Polishing")
+            };
         }
         catch (Exception ex)
         {
@@ -799,6 +802,9 @@ public readonly record struct BumperAlgResult(
 {
     public IReadOnlyList<System.Drawing.Rectangle> DefectBoundingBoxes { get; init; } =
         DefectBoundingBoxes ?? Array.Empty<System.Drawing.Rectangle>();
+
+    /// <summary>AI演算法沒偵測到磨面（Polishing），圖上不會有綠色輪廓。舊演算法沒有這個概念，恆為 false。</summary>
+    public bool NoDetection { get; init; }
 
     public static BumperAlgResult Fail(string message)
         => new(false, true, message, null, 0.0, null);

@@ -19,6 +19,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CameraLightTest", "CameraLi
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WebApidll", "webapidll\WebApidll.csproj", "{D73A7AE4-891E-7E1C-611A-2FDB8F5CF5F4}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Slot_Inspection.Tests", "Slot_Inspection.Tests\Slot_Inspection.Tests.csproj", "{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -176,6 +178,24 @@ Global
 		{D73A7AE4-891E-7E1C-611A-2FDB8F5CF5F4}.Release|x64.Build.0 = Release|Any CPU
 		{D73A7AE4-891E-7E1C-611A-2FDB8F5CF5F4}.Release|x86.ActiveCfg = Release|Any CPU
 		{D73A7AE4-891E-7E1C-611A-2FDB8F5CF5F4}.Release|x86.Build.0 = Release|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug|x64.ActiveCfg = Debug|x64
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug|x64.Build.0 = Debug|x64
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug|x86.ActiveCfg = Debug|x86
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug|x86.Build.0 = Debug|x86
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug-Sim|Any CPU.ActiveCfg = Debug-Sim|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug-Sim|Any CPU.Build.0 = Debug-Sim|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug-Sim|x64.ActiveCfg = Debug-Sim|x64
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug-Sim|x64.Build.0 = Debug-Sim|x64
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug-Sim|x86.ActiveCfg = Debug-Sim|x86
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Debug-Sim|x86.Build.0 = Debug-Sim|x86
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Release|Any CPU.Build.0 = Release|Any CPU
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Release|x64.ActiveCfg = Release|x64
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Release|x64.Build.0 = Release|x64
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Release|x86.ActiveCfg = Release|x86
+		{00CF2DB8-098A-4E27-9FE0-B89D738AEEC2}.Release|x86.Build.0 = Release|x86
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

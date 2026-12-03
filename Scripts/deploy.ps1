@@ -30,7 +30,9 @@
 param(
     [string]$Source = "D:\Programs\Slot_Inspection_最新版\Slot_Inspection\bin\Debug\net8.0-windows",
     [string]$Destination = "\\DESKTOP-0CCMP1C\Software\Slot_Inspection_正式版\net8.0-windows",
-    [switch]$Preview
+    [switch]$Preview,
+    # 緊急逃生口：略過「自動測試關卡」。正常情況不要用——測試沒過代表安全邏輯可能壞了。
+    [switch]$SkipTests
 )
 
 $ErrorActionPreference = "Stop"
@@ -39,6 +41,37 @@ if (-not (Test-Path $Source)) {
     Write-Host "[deploy] 找不到來源資料夾: $Source" -ForegroundColor Red
     Write-Host "[deploy] 請先用 MSBuild 建置過再執行這個腳本。" -ForegroundColor Red
     exit 1
+}
+
+# ── 自動測試關卡：測試沒全過、或測試跑的不是「即將部署的這一版」，一律拒絕部署 ──
+# （預覽模式 -Preview 不會動到機台，所以不擋）
+if (-not $SkipTests -and -not $Preview) {
+    $repoRoot = Split-Path $PSScriptRoot -Parent
+    $testBin  = Join-Path $repoRoot "Slot_Inspection.Tests\bin\Debug\net8.0-windows"
+
+    # 1) 測試用的 dll 必須跟要部署的 dll 是同一份，否則「測試全綠」證明不了要部署的那版沒問題
+    foreach ($name in "Slot_Inspection.dll", "Machine.Core.dll") {
+        $a = Join-Path $Source  $name
+        $b = Join-Path $testBin $name
+        if (-not (Test-Path $b)) {
+            Write-Host "[deploy] 找不到測試用的 $name（$b）。請先用 MSBuild 建置整個 solution（會一併建置測試專案）。" -ForegroundColor Red
+            Write-Host "[deploy] 真的要略過測試才加 -SkipTests。" -ForegroundColor Yellow
+            exit 1
+        }
+        if ((Get-FileHash $a -Algorithm MD5).Hash -ne (Get-FileHash $b -Algorithm MD5).Hash) {
+            Write-Host "[deploy] 測試跑的 $name 跟要部署的不是同一版（建置後測試專案沒更新？）。請重新建置整個 solution 再部署。" -ForegroundColor Red
+            exit 1
+        }
+    }
+
+    # 2) 執行測試（-NoBuild：上面已確認過測試 dll 是最新的）
+    Write-Host "[deploy] 執行自動測試關卡..." -ForegroundColor Cyan
+    & (Join-Path $PSScriptRoot "run_tests.ps1") -NoBuild
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "[deploy] 自動測試未通過，已取消部署。請先修正（或緊急時加 -SkipTests 並自行負責）。" -ForegroundColor Red
+        exit 1
+    }
+    Write-Host ""
 }
 
 $logDir = Join-Path $PSScriptRoot "deploy_logs"

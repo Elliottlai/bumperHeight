@@ -9,6 +9,7 @@ public sealed class SlotItem : ObservableObject
     private string _name = string.Empty;
     private double _value;
     private bool _isNg;
+    private bool _noDetection;
     private double _meanIntensity;
     private double _distanceToRoiCenter;
     private IReadOnlyList<Rect> _defectBoxes = [];
@@ -30,6 +31,13 @@ public sealed class SlotItem : ObservableObject
     {
         get => _isNg;
         set => SetProperty(ref _isNg, value);
+    }
+
+    /// <summary>演算法沒框到磨面（畫面上沒有綠色輪廓）。獨立保存，才不會在調整上下限重新評估時被洗掉。</summary>
+    public bool NoDetection
+    {
+        get => _noDetection;
+        set => SetProperty(ref _noDetection, value);
     }
 
     public double MeanIntensity

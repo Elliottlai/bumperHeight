@@ -32,8 +32,8 @@ public sealed class MainViewModel : ObservableObject
     private bool _isInitialized;
     /// <summary>
     /// 只要 IsInitialized 為 false（不論是 STOP、光閘觸發、板子誤放、流程例外，或任何原因），
-    /// 就必須重新原點賦歸（或重新 S00 初始化）才能再按 RUN／移至取料位，
-    /// 避免 IsZAtSafeHeight 的「Z 軸已在安全高度可略過賦歸」旁路蓋掉安全防呆（曾因此撞機）。
+    /// 就必須重新原點復歸（或重新 S00 初始化）才能再按 RUN／移至取料位，
+    /// 避免 IsZAtSafeHeight 的「Z 軸已在安全高度可略過復歸」旁路蓋掉安全防呆（曾因此撞機）。
     /// 由 IsInitialized 的 setter 統一維護，不需個別呼叫端手動設定。
     /// </summary>
     private bool _requireReinitAfterStop;
@@ -91,7 +91,7 @@ public sealed class MainViewModel : ObservableObject
     // 觸發/解除防抖改用牆鐘時間，不用「連續 tick 次數」——比照 EMO 已經踩過的雷：DispatcherTimer
     // 在機台忙碌時 tick 間隔常被拉長到數秒，用「連續 N 次 tick」防抖在這種情況下不可靠。
     // 解除跟觸發用同樣的短門檻（接近瞬間）：光閘解除後，真正能不能繼續動作還是要操作員自己
-    // 按「原點賦歸」再確認一次，這道人工確認本身就是最後防線，解除防抖只需要濾掉單次雜訊，
+    // 按「原點復歸」再確認一次，這道人工確認本身就是最後防線，解除防抖只需要濾掉單次雜訊，
     // 不需要讓操作員多等好幾秒站在機台前面乾等。
     private DateTime? _lightGateLowSince;            // 目前這段連續 LOW 從何時開始（未觸發狀態下用）
     private DateTime? _lightGateHighSinceAfterBlock; // 已觸發後，目前這段連續 HIGH 從何時開始（觸發狀態下用）
@@ -419,8 +419,8 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             SetProperty(ref _isInitialized, value);
-            // 只要未完成初始化，一律要求重新原點賦歸才能按 RUN／移至取料位，
-            // 避免 IsZAtSafeHeight 的「Z 軸已在安全高度可略過賦歸」旁路蓋掉安全防呆（曾因此撞機）。
+            // 只要未完成初始化，一律要求重新原點復歸才能按 RUN／移至取料位，
+            // 避免 IsZAtSafeHeight 的「Z 軸已在安全高度可略過復歸」旁路蓋掉安全防呆（曾因此撞機）。
             _requireReinitAfterStop = !value;
         }
     }
@@ -442,7 +442,7 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// X0 緊急停止(EMO)觸發中（HIGH，見 OnEmoTick）→ 禁止按 RUN／原點賦歸。
+    /// X0 緊急停止(EMO)觸發中（HIGH，見 OnEmoTick）→ 禁止按 RUN／原點復歸。
     /// </summary>
     public bool IsEmoTriggered
     {
@@ -459,7 +459,7 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>
     /// EMO 曾觸發、尚未經使用者按「EMO Reset」確認 → true。跟 <see cref="IsEmoTriggered"/> 不同：
-    /// 後者跟著 X0 即時訊號走（放開就變 false，用來即時鎖定/解鎖 RUN、原點賦歸等按鈕），
+    /// 後者跟著 X0 即時訊號走（放開就變 false，用來即時鎖定/解鎖 RUN、原點復歸等按鈕），
     /// 這個旗標則要求操作員實際確認過現場安全、按下 Reset，才會變回 false，異常燈號也才會熄滅。
     /// </summary>
     public bool IsEmoAlarmPendingReset
@@ -578,7 +578,7 @@ public sealed class MainViewModel : ObservableObject
     public ICommand RetryLoginCommand { get; }
 
     /// <summary>
-    /// 暫停光閘：啟用時光閘觸發不中斷流程，但 RUN 與原點賦歸會同時鎖定。
+    /// 暫停光閘：啟用時光閘觸發不中斷流程，但 RUN 與原點復歸會同時鎖定。
     /// </summary>
     public bool IsLightGateBypassActive
     {
@@ -636,7 +636,7 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// ZL/ZR 是否已在安全高度範圍內（可允許直接按 RUN 而不需已完成原點賦歸）。
+    /// ZL/ZR 是否已在安全高度範圍內（可允許直接按 RUN 而不需已完成原點復歸）。
     /// 判斷依據為 InspectionConfig 中的 GetZLSafeHeight / GetZRSafeHeight 以及 ZSafeTolerance。
     /// </summary>
     public bool IsZAtSafeHeight
@@ -667,7 +667,7 @@ public sealed class MainViewModel : ObservableObject
 
     private bool _isDeviceReady;
     /// <summary>
-    /// 裝置已初始化（Config+Servo+PLC），但尚未完成原點賦歸。
+    /// 裝置已初始化（Config+Servo+PLC），但尚未完成原點復歸。
     /// </summary>
     public bool IsDeviceReady
     {
@@ -857,7 +857,7 @@ public sealed class MainViewModel : ObservableObject
     private void EvaluateAllSlots()
     {
         foreach (var slot in AreaA_Row1.Concat(AreaB_Row1))
-            slot.IsNg = !(LowerLimit <= slot.Value && slot.Value <= UpperLimit);
+            slot.IsNg = SlotJudge.IsNg(slot.NoDetection, slot.Value, LowerLimit, UpperLimit);
 
         AreaA_Stats.Calculate(AreaA_Row1);
         AreaB_Stats.Calculate(AreaB_Row1);
@@ -884,11 +884,11 @@ public sealed class MainViewModel : ObservableObject
         StartCommand = new RelayCommand(OnStart, () => IsInitialized && !IsRunning && !IsDryRunning);
         StopCommand = new RelayCommand(OnStop, () => HasPermission(Permission.Stop));
         // 主流程：逐 Slot 移動、取像、存圖
-        // 允許按 Run 的條件：裝置已就緒，且 (已完成原點賦歸 OR ZL/ZR 已達安全高度)，同時非正在執行/非 DryRun，且光閘未遮斷，且板子已放妥，且該角色有RUN權限。
+        // 允許按 Run 的條件：裝置已就緒，且 (已完成原點復歸 OR ZL/ZR 已達安全高度)，同時非正在執行/非 DryRun，且光閘未遮斷，且板子已放妥，且該角色有RUN權限。
         RunCommand = new RelayCommand(OnRunInspection, () => IsDeviceReady && (IsInitialized || (IsZAtSafeHeight && !_requireReinitAfterStop)) && !IsRunning && !IsDryRunning && !IsLightGateBlocked && !IsEmoTriggered && !IsEmoAlarmPendingReset && !IsBoardMisplaced && HasPermission(Permission.Run));
-        // 初始化：Config + Servo + PLC（不含原點賦歸）
+        // 初始化：Config + Servo + PLC（不含原點復歸）
         InitAxesCommand = new RelayCommand(OnInitDevices, () => !IsRunning && !IsDryRunning && !IsDeviceReady && HasPermission(Permission.InitDevices));
-        // 原點賦歸：光閘必須未遮斷才可按（不因暫停光閘而全域禁用）
+        // 原點復歸：光閘必須未遮斷才可按（不因暫停光閘而全域禁用）
         HomeCommand = new RelayCommand(OnHome, () => IsDeviceReady && !IsRunning && !IsDryRunning && !IsLightGateBlocked && !IsEmoTriggered && !IsEmoAlarmPendingReset && HasPermission(Permission.Home));
         // 讀取條碼：Y→491 → 偵測 X12/X13 → 移動 X 軸
         ReadBarcodeCommand = new RelayCommand(OnReadBarcode, () => IsDeviceReady && !IsRunning && !IsDryRunning && HasPermission(Permission.ReadBarcode));
@@ -1138,35 +1138,35 @@ public sealed class MainViewModel : ObservableObject
         if (emoNow && !_isEmoTriggered)
         {
             IsInitialized = false; // setter 會自動鎖上 _requireReinitAfterStop
-            // EMO 觸發後強制要求重新初始化（不只是原點賦歸）：EMO 發生當下軸體 RS485 連線
-            // 常常已經不穩定（MotStop 逾時、收不到回應），只做原點賦歸不會重新建立連線，
+            // EMO 觸發後強制要求重新初始化（不只是原點復歸）：EMO 發生當下軸體 RS485 連線
+            // 常常已經不穩定（MotStop 逾時、收不到回應），只做原點復歸不會重新建立連線，
             // 必須先走一次 S00 初始化。IsDeviceReady=false 會鎖住 HomeCommand、解鎖 InitAxesCommand。
             IsDeviceReady = false;
             // EMO 是硬停止：直接把「執行中」旗標清掉，不依賴當下流程方法的 finally。
-            // 已知情況：EMO 剛好在原點賦歸的 Y 軸階段按下時，賦歸輪詢與強制煞停會在同一個
+            // 已知情況：EMO 剛好在原點復歸的 Y 軸階段按下時，復歸輪詢與強制煞停會在同一個
             // COM 埠上撞在一起、卡進不理會 timeout / CancellationToken 的 Modbus 讀取，
             // 導致 OnHome 的 finally 永遠不執行、IsDryRunning 卡在 true，
-            // EMO Reset 後初始化 / 原點賦歸 / RUN 三顆按鈕全部解不開，只能重開程式。
+            // EMO Reset 後初始化 / 原點復歸 / RUN 三顆按鈕全部解不開，只能重開程式。
             // 這裡直接清旗標，讓按鈕一定解得開。（卡住的舊工作等下次初始化 Connect() 關掉 COM 埠時會自行拋例外收掉。）
             IsRunning = false;
             IsDryRunning = false;
             IsEmoAlarmPendingReset = true;
-            StatusMessage = "⚠ 緊急停止(EMO)已觸發！機台動作已中斷，請確認機台安全後釋放 EMO，再重新執行初始化與原點賦歸";
-            _machine.Alarms.Raise("EMO", "X0 緊急停止觸發，流程已取消，等待操作員復歸與原點賦歸");
+            StatusMessage = "⚠ 緊急停止(EMO)已觸發！機台動作已中斷，請確認機台安全後釋放 EMO，再重新執行初始化與原點復歸";
+            _machine.Alarms.Raise("EMO", "X0 緊急停止觸發，流程已取消，等待操作員復歸與原點復歸");
             // 診斷用：曾懷疑「EMO 觸發後 Reset 完卻按不動初始化」是因為觸發當下流程正在跑，
             // 取消後 IsRunning/IsDryRunning 沒有正常被 finally 區塊重設回 false 卡住——這裡先記錄
             // 觸發當下的狀態，之後在 OnEmoReset 再記一次，兩相對照就能看出是不是這裡卡住。
             _logger.Info($"[EMO] 觸發當下流程狀態：IsRunning={IsRunning} IsDryRunning={IsDryRunning}");
             _ = _mesClient.ReportAlarmAsync()
                 .ContinueWith(_ => MesStatus = _mesClient.LastStatus, TaskScheduler.FromCurrentSynchronizationContext());
-            CancelEventLogger.Write("EMO_X0", "緊急停止(EMO)觸發，流程已取消，等待原點賦歸");
+            CancelEventLogger.Write("EMO_X0", "緊急停止(EMO)觸發，流程已取消，等待原點復歸");
         }
         else if (!emoNow && _isEmoTriggered)
         {
             // 注意：這裡刻意不清除 "EMO" 警報、不熄異常燈號——EMO 是最高等級的安全訊號，
             // 光是 X0 訊號恢復正常（旋鈕被放開）不代表操作員已經確認過現場安全，
             // 必須等操作員按下「EMO Reset」（見 OnEmoReset）才真正清除，見 IsEmoAlarmPendingReset。
-            StatusMessage = "✔ EMO 已放開，請按下「EMO Reset」確認現場安全後，再重新執行初始化與原點賦歸";
+            StatusMessage = "✔ EMO 已放開，請按下「EMO Reset」確認現場安全後，再重新執行初始化與原點復歸";
         }
         IsEmoTriggered = emoNow;
     }
@@ -1438,7 +1438,7 @@ public sealed class MainViewModel : ObservableObject
             _lightGateHighSinceAfterBlock = null;
             _logger.Info($"[LightGate] 光閘已持續暢通滿 {LightGateClearDuration.TotalMilliseconds:F0}ms，確認解除遮斷" +
                 "（IsLightGateBlocked → false）。注意：異常燈號/Alarm 不會因此自動清除，" +
-                "仍需執行原點賦歸或重新 Init 才能繼續 RUN——這是既有設計，不是這次改動造成的。");
+                "仍需執行原點復歸或重新 Init 才能繼續 RUN——這是既有設計，不是這次改動造成的。");
         }
 
         // 其餘 UI 綁定狀態（IsLightGateBlocked、StatusMessage、Alarm、MES 回報…）一定要切回
@@ -1462,8 +1462,8 @@ public sealed class MainViewModel : ObservableObject
             if (!IsLightGateBypassActive)
             {
                 IsInitialized = false;
-                StatusMessage = "⚠ 光閘觸發！請解除光閘後執行原點賦歸才可繼續 RUN";
-                _machine.Alarms.Raise("LightGateX7", "X7 光閘遮斷，流程已取消，等待原點賦歸");
+                StatusMessage = "⚠ 光閘觸發！請解除光閘後執行原點復歸才可繼續 RUN";
+                _machine.Alarms.Raise("LightGateX7", "X7 光閘遮斷，流程已取消，等待原點復歸");
 
                 // ── MES 上報 Alarm（光閘觸發事件）──
                 _ = _mesClient.ReportAlarmAsync()
@@ -1482,7 +1482,7 @@ public sealed class MainViewModel : ObservableObject
 
                 CancelEventLogger.Write(
                     "光閘X7",
-                    "X7 光閘遮斷觸發，流程已取消，等待原點賦歸\n" + historySb);
+                    "X7 光閘遮斷觸發，流程已取消，等待原點復歸\n" + historySb);
             }
             else
             {
@@ -1950,13 +1950,7 @@ public sealed class MainViewModel : ObservableObject
 
                 if (collection != null && report.SlotIndex < collection.Count)
                 {
-                    collection[report.SlotIndex].Value       = report.Value;
-                    collection[report.SlotIndex].IsNg        = !(LowerLimit <= report.Value && report.Value <= UpperLimit);
-                    collection[report.SlotIndex].MeanIntensity       = report.MeanIntensity;
-                    collection[report.SlotIndex].DistanceToRoiCenter = report.DistanceToRoiCenter;
-                    collection[report.SlotIndex].DefectBoxes =
-                        report.DefectBoundingBoxes.Select(r => new Rect(r.X, r.Y, r.Width, r.Height)).ToList();
-                    collection[report.SlotIndex].ImageSource = report.Image;
+                    SlotReportApplier.ApplyFull(collection[report.SlotIndex], report, LowerLimit, UpperLimit);
                 }
 
                 StatusMessage = report.StatusText;
@@ -1994,13 +1988,13 @@ public sealed class MainViewModel : ObservableObject
         catch (OperationCanceledException oce)
         {
             IsInitialized = false;
-            StatusMessage = $"⏹ {DescribeOperatorFacingError("作業已由使用者取消")}，請執行原點賦歸後再繼續 RUN";
+            StatusMessage = $"⏹ {DescribeOperatorFacingError("作業已由使用者取消")}，請執行原點復歸後再繼續 RUN";
             CancelEventLogger.Write("OnStart", "流程被取消（OperationCanceledException）", oce);
         }
         catch (Exception ex)
         {
             IsInitialized = false;
-            StatusMessage = $"✘ {DescribeOperatorFacingError($"量測發生錯誤：{ex.Message}")}，請執行原點賦歸後再繼續 RUN";
+            StatusMessage = $"✘ {DescribeOperatorFacingError($"量測發生錯誤：{ex.Message}")}，請執行原點復歸後再繼續 RUN";
             System.Diagnostics.Debug.WriteLine(ex);
             CancelEventLogger.Write("OnStart", $"流程例外：{ex.Message}", ex);
             _machine.Alarms.Raise("RunException", ex.Message);
@@ -2207,17 +2201,8 @@ public sealed class MainViewModel : ObservableObject
 
                 if (collection != null && report.SlotIndex < collection.Count)
                 {
-                    if (report.Image != null)
-                        collection[report.SlotIndex].ImageSource = report.Image;
-                    if (report.Value != 0)
-                    {
-                        collection[report.SlotIndex].Value = report.Value;
-                        collection[report.SlotIndex].IsNg  = !(LowerLimit <= report.Value && report.Value <= UpperLimit);
-                        collection[report.SlotIndex].MeanIntensity       = report.MeanIntensity;
-                        collection[report.SlotIndex].DistanceToRoiCenter = report.DistanceToRoiCenter;
-                        collection[report.SlotIndex].DefectBoxes =
-                            report.DefectBoundingBoxes.Select(r => new Rect(r.X, r.Y, r.Width, r.Height)).ToList();
-                    }
+                    // 規則（Value == 0 的回報何時略過、沒框到磨面為何不能略過）都在 SlotReportApplier 裡，有單元測試
+                    SlotReportApplier.ApplyDryRun(collection[report.SlotIndex], report, LowerLimit, UpperLimit);
                 }
 
                 if (!string.IsNullOrEmpty(report.StatusText))
@@ -2265,14 +2250,14 @@ public sealed class MainViewModel : ObservableObject
         {
             IsInitialized = false;
             DisableAutoRun("穩定性測試 因流程被取消而停止");
-            StatusMessage = $"⏹ {DescribeOperatorFacingError("主流程已由使用者取消")}，請執行原點賦歸後再繼續 RUN";
+            StatusMessage = $"⏹ {DescribeOperatorFacingError("主流程已由使用者取消")}，請執行原點復歸後再繼續 RUN";
             CancelEventLogger.Write("OnRunInspection", "主流程被取消（OperationCanceledException）", oce);
         }
         catch (Exception ex)
         {
             IsInitialized = false;
             DisableAutoRun("穩定性測試 因流程例外而停止");
-            StatusMessage = $"✘ {DescribeOperatorFacingError($"主流程發生錯誤：{ex.Message}")}，請執行原點賦歸後再繼續 RUN";
+            StatusMessage = $"✘ {DescribeOperatorFacingError($"主流程發生錯誤：{ex.Message}")}，請執行原點復歸後再繼續 RUN";
             System.Diagnostics.Debug.WriteLine(ex);
             CancelEventLogger.Write("OnRunInspection", $"主流程例外：{ex.Message}", ex);
             _machine.Alarms.Raise("RunException", ex.Message);
@@ -2486,7 +2471,7 @@ public sealed class MainViewModel : ObservableObject
         if (IsBoardMisplaced) return "板子未放妥";
         string? diskProblem = CheckAutoRunDiskSpace();
         if (diskProblem != null) return diskProblem;
-        if (!RunCommand.CanExecute(null)) return "目前不符合 RUN 條件（請確認設備狀態與原點賦歸）";
+        if (!RunCommand.CanExecute(null)) return "目前不符合 RUN 條件（請確認設備狀態與原點復歸）";
         return null;
     }
 
@@ -2621,10 +2606,10 @@ public sealed class MainViewModel : ObservableObject
         _machine.StopAllAxesImmediate("使用者按下 STOP");
         IsRunning = false;
         IsDryRunning = false;
-        // Stop 後必須重新原點賦歸才可再按 RUN（IsInitialized setter 會同步鎖上 _requireReinitAfterStop，
+        // Stop 後必須重新原點復歸才可再按 RUN（IsInitialized setter 會同步鎖上 _requireReinitAfterStop，
         // 擋掉 IsZAtSafeHeight 的旁路，直到 Home/S00 初始化成功才解除，避免曾發生過的撞機情形）
         IsInitialized = false;
-        StatusMessage = "⏹ 作業已由使用者取消，機台已立即停止，請執行原點賦歸後再繼續 RUN";
+        StatusMessage = "⏹ 作業已由使用者取消，機台已立即停止，請執行原點復歸後再繼續 RUN";
         CancelEventLogger.Write("OnStop", "使用者按下 STOP 按鈕，流程已中止，所有軸已立即停止");
         CommandManager.InvalidateRequerySuggested();
     }
@@ -2886,7 +2871,7 @@ public sealed class MainViewModel : ObservableObject
     }
 
 
-    /// 初始化按鈕：Config + Servo 激磁 + PLC 連線（不含原點賦歸）。
+    /// 初始化按鈕：Config + Servo 激磁 + PLC 連線（不含原點復歸）。
     /// </summary>
     private async void OnInitDevices()
     {
@@ -2911,9 +2896,9 @@ public sealed class MainViewModel : ObservableObject
 
             if (result.AllPassed)
             {
-                // 每次初始化完成後強制重置，必須重新原點賦歸才能 RUN
+                // 每次初始化完成後強制重置，必須重新原點復歸才能 RUN
                 IsInitialized = false;
-                StatusMessage = "✔ 設備初始化成功！請按【原點賦歸】才可繼續 RUN";
+                StatusMessage = "✔ 設備初始化成功！請按【原點復歸】才可繼續 RUN";
             }
             else
             {
@@ -2942,11 +2927,11 @@ public sealed class MainViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 原點賦歸按鈕：所有軸回原點。
+    /// 原點復歸按鈕：所有軸回原點。
     /// </summary>
     private async void OnHome()
     {
-        AuditLogger.Write(CurrentUser.Username, CurrentUser.Role, "執行原點賦歸");
+        AuditLogger.Write(CurrentUser.Username, CurrentUser.Role, "執行原點復歸");
         IsDryRunning = true;
         // 見 OnInitDevices 的說明：用本地 cts，finally 只在仍是「自己這條」時才清 _cts。
         var myCts = new CancellationTokenSource();
@@ -2957,7 +2942,7 @@ public sealed class MainViewModel : ObservableObject
 
         try
         {
-            StatusMessage = "正在執行原點賦歸，請稍候...";
+            StatusMessage = "正在執行原點復歸，請稍候...";
             var result = await Task.Run(
                 () => _machine.HomeAllAxesPublicAsync(progress, myCts.Token));
 
@@ -2965,30 +2950,30 @@ public sealed class MainViewModel : ObservableObject
             {
                 if (IsLightGateBlocked)
                 {
-                    // 原點賦歸雖成功，但光閘仍遮斷 → 不允許 RUN
-                    StatusMessage = "⚠ 原點賦歸完成，但光閘仍遮斷！請解除光閘後再執行原點賦歸";
+                    // 原點復歸雖成功，但光閘仍遮斷 → 不允許 RUN
+                    StatusMessage = "⚠ 原點復歸完成，但光閘仍遮斷！請解除光閘後再執行原點復歸";
                 }
                 else
                 {
                     IsInitialized = true;
-                    StatusMessage = "✔ 原點賦歸完成！請放入載具後按 RUN 開始";
+                    StatusMessage = "✔ 原點復歸完成！請放入載具後按 RUN 開始";
                 }
             }
             else
             {
                 var failed = result.Items.FirstOrDefault(x => !x.Success);
-                StatusMessage = $"✘ 原點賦歸失敗：{failed?.DeviceName} - {failed?.Message}";
+                StatusMessage = $"✘ 原點復歸失敗：{failed?.DeviceName} - {failed?.Message}";
             }
 
             System.Diagnostics.Debug.WriteLine(result.GetSummary());
         }
         catch (OperationCanceledException)
         {
-            StatusMessage = $"⏹ {DescribeOperatorFacingError("原點賦歸已取消")}";
+            StatusMessage = $"⏹ {DescribeOperatorFacingError("原點復歸已取消")}";
         }
         catch (Exception ex)
         {
-            StatusMessage = $"✘ {DescribeOperatorFacingError($"原點賦歸發生錯誤：{ex.Message}")}";
+            StatusMessage = $"✘ {DescribeOperatorFacingError($"原點復歸發生錯誤：{ex.Message}")}";
             System.Diagnostics.Debug.WriteLine(ex);
         }
         finally
@@ -3009,6 +2994,7 @@ public sealed class MainViewModel : ObservableObject
         {
             slot.ImageSource = null;
             slot.Value = 0;
+            slot.NoDetection = false;
             slot.IsNg  = false;
         }
 
@@ -3034,7 +3020,7 @@ public sealed class MainViewModel : ObservableObject
 
     /// <summary>
     /// 在「上料模式」（關閉光閘，光閘觸發不中斷流程）與「下料模式」（開啟光閘，恢復正常防護）之間切換。
-    /// 上料模式：同時鎖定 RUN 與原點賦歸。
+    /// 上料模式：同時鎖定 RUN 與原點復歸。
     /// 下料模式：恢復正常光閘防護。
     /// </summary>
     private void OnToggleLightGateBypass()
@@ -3048,7 +3034,7 @@ public sealed class MainViewModel : ObservableObject
         if (!IsLightGateBypassActive)
         {
             // 切換為下料模式時：重置防抖計時，讓光閘狀態在下一次 PLC 輪詢時重新評估
-            // 避免取料期間的遮斷殘留導致 RUN / 原點賦歸持續鎖定
+            // 避免取料期間的遮斷殘留導致 RUN / 原點復歸持續鎖定
             _lightGateLowSince = null;
             _lightGateHighSinceAfterBlock = null;
             _lightGateBlockedConfirmed = false; // 同步重置背景執行緒自己的狀態，避免跟 UI 顯示不一致
@@ -3056,7 +3042,7 @@ public sealed class MainViewModel : ObservableObject
         }
 
         StatusMessage = IsLightGateBypassActive
-            ? "⚠ 已切換為上料模式：光閘觸發不中斷流程（RUN 與原點賦歸暫時鎖定）"
+            ? "⚠ 已切換為上料模式：光閘觸發不中斷流程（RUN 與原點復歸暫時鎖定）"
             : "✔ 已切換為下料模式，恢復正常光閘防護";
     }
 
@@ -3141,7 +3127,7 @@ public sealed class MainViewModel : ObservableObject
         {
             await _machine.SlcResetAsync();
 
-            // Reset 成功：清除光閘遮斷狀態，讓 RUN / 原點賦歸恢復可用
+            // Reset 成功：清除光閘遮斷狀態，讓 RUN / 原點復歸恢復可用
             _lightGateLowSince = null;
             _lightGateHighSinceAfterBlock = null;
             _lightGateBlockedConfirmed = false; // 同步重置背景執行緒自己的狀態，避免跟 UI 顯示不一致
@@ -3170,7 +3156,7 @@ public sealed class MainViewModel : ObservableObject
         IsRunning = false;
         IsDryRunning = false;
         IsInitialized = false;
-        StatusMessage = "✔ EMO 已復歸確認，請重新執行初始化與原點賦歸後再繼續 RUN";
+        StatusMessage = "✔ EMO 已復歸確認，請重新執行初始化與原點復歸後再繼續 RUN";
         // 診斷用：InitAxesCommand 的 CanExecute 要 !IsRunning && !IsDryRunning && !IsDeviceReady
         // && 有權限 同時成立才會解鎖。這裡印出這四個條件的當下值，如果初始化按鈕按不動，
         // 直接看這行就知道是哪個條件卡住，不用等重現、不用找機台上的 log。
