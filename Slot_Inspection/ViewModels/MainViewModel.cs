@@ -857,7 +857,7 @@ public sealed class MainViewModel : ObservableObject
     private void EvaluateAllSlots()
     {
         foreach (var slot in AreaA_Row1.Concat(AreaB_Row1))
-            slot.IsNg = SlotJudge.IsNg(slot.AnalysisFailed, slot.NoDetection, slot.Value, LowerLimit, UpperLimit);
+            slot.IsNg = SlotJudge.IsNg(slot.AnalysisFailed, slot.NoDetection, slot.NotPolished, slot.Value, LowerLimit, UpperLimit);
 
         AreaA_Stats.Calculate(AreaA_Row1);
         AreaB_Stats.Calculate(AreaB_Row1);
@@ -3041,6 +3041,7 @@ public sealed class MainViewModel : ObservableObject
             slot.Value = 0;
             slot.NoDetection = false;
             slot.AnalysisFailed = false;
+            slot.NotPolished = false;
             slot.IsNg  = false;
         }
 

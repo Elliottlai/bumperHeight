@@ -83,6 +83,10 @@ public class SlotCellColorTests
         => AssertColor(Red, s => Apply(s, new() { AnalysisFailed = true }));
 
     [Fact]
+    public void 沒磨_面積在範圍內仍是紅色()
+        => AssertColor(Red, s => Apply(s, new() { Value = 0.5, NotPolished = true }));
+
+    [Fact]
     public void 紅色之後下一次合格_恢復綠色() => AssertColor(Green, s =>
     {
         Apply(s, new() { AnalysisFailed = true });

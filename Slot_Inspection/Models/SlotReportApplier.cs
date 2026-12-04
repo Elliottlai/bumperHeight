@@ -12,7 +12,7 @@ internal static class SlotReportApplier
 {
     /// <summary>這筆回報是不是「有量測結果」（而不是只回報圖片）。面積 0 但沒框到磨面或分析失敗，也算有結果（NG）。</summary>
     public static bool HasResult(SlotInspectionProgress report)
-        => report.Value != 0 || report.NoDetection || report.AnalysisFailed;
+        => report.Value != 0 || report.NoDetection || report.AnalysisFailed || report.NotPolished;
 
     /// <summary>完整回報（S03 檢測流程）：每一筆都是完整結果，全部欄位照單全收。</summary>
     public static void ApplyFull(SlotItem slot, SlotInspectionProgress report, double lowerLimit, double upperLimit)
@@ -38,7 +38,8 @@ internal static class SlotReportApplier
         slot.Value = report.Value;
         slot.NoDetection = report.NoDetection;
         slot.AnalysisFailed = report.AnalysisFailed;
-        slot.IsNg = SlotJudge.IsNg(report.AnalysisFailed, report.NoDetection, report.Value, lowerLimit, upperLimit);
+        slot.NotPolished = report.NotPolished;
+        slot.IsNg = SlotJudge.IsNg(report.AnalysisFailed, report.NoDetection, report.NotPolished, report.Value, lowerLimit, upperLimit);
         slot.MeanIntensity = report.MeanIntensity;
         slot.DistanceToRoiCenter = report.DistanceToRoiCenter;
         slot.DefectBoxes = report.DefectBoundingBoxes.Select(r => new Rect(r.X, r.Y, r.Width, r.Height)).ToList();

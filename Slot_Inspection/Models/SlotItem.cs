@@ -11,6 +11,7 @@ public sealed class SlotItem : ObservableObject
     private bool _isNg;
     private bool _noDetection;
     private bool _analysisFailed;
+    private bool _notPolished;
     private double _meanIntensity;
     private double _distanceToRoiCenter;
     private IReadOnlyList<Rect> _defectBoxes = [];
@@ -46,6 +47,13 @@ public sealed class SlotItem : ObservableObject
     {
         get => _analysisFailed;
         set => SetProperty(ref _analysisFailed, value);
+    }
+
+    /// <summary>演算法判定沒磨。一樣獨立保存。</summary>
+    public bool NotPolished
+    {
+        get => _notPolished;
+        set => SetProperty(ref _notPolished, value);
     }
 
     public double MeanIntensity

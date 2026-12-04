@@ -11,6 +11,7 @@ using System.Runtime.Loader;
 using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Slot_Inspection.Models;
 
 namespace Slot_Inspection.Services;
 
@@ -338,7 +339,8 @@ public sealed class BumperAlgService
             return new BumperAlgResult(true, mapped.IsNg, mapped.IsNg ? "NG" : "OK", bitmapSource,
                 detectedArea, null, mapped.MeanIntensity, mapped.DistanceToRoiCenter, mapped.DefectBoxes)
             {
-                NoDetection = !results.Any(r => r.ClassName == "Polishing")
+                NoDetection = !results.Any(IsRealPolishing),
+                NotPolished = results.Any(r => SlotJudge.IsNotPolished(r.AI))
             };
         }
         catch (Exception ex)
@@ -400,6 +402,9 @@ public sealed class BumperAlgService
         }
     }
 
+    private static bool IsRealPolishing(NewAlgDetection r)
+        => SlotJudge.IsRealPolishing(r.ClassName, r.Confidence, r.Area);
+
     /// <summary>
     /// 把AI演算法回傳的多筆偵測結果，合併成單一數值結果（DetectedArea/IsNg/...）。
     ///
@@ -415,7 +420,7 @@ public sealed class BumperAlgService
         List<System.Drawing.Rectangle> DefectBoxes) MapNewAlgorithmResult(
         List<NewAlgDetection> results, int imageWidth, int imageHeight, (double X, double Y)? roiCenter)
     {
-        var polishing = results.FirstOrDefault(r => r.ClassName == "Polishing");
+        var polishing = results.FirstOrDefault(IsRealPolishing);
         bool hasPolishing = polishing != null;
 
         bool isNg = !hasPolishing || results.Any(r => r.AI == "NG");
@@ -805,6 +810,9 @@ public readonly record struct BumperAlgResult(
 
     /// <summary>AI演算法沒偵測到磨面（Polishing），圖上不會有綠色輪廓。舊演算法沒有這個概念，恆為 false。</summary>
     public bool NoDetection { get; init; }
+
+    /// <summary>AI演算法判定沒磨（NG-IsNotPolished）。舊演算法恆為 false。</summary>
+    public bool NotPolished { get; init; }
 
     public static BumperAlgResult Fail(string message)
         => new(false, true, message, null, 0.0, null);

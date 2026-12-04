@@ -35,7 +35,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 - **`deploy.ps1` 有測試關卡**：測試沒全過、或測試跑的 `Slot_Inspection.dll`/`Machine.Core.dll` 跟要部署的不是同一份（MD5 不同，代表建置後沒重新建置整個 solution），一律拒絕部署。緊急才用 `-SkipTests` 略過，`-Preview` 不受影響
 - **為了能測試而抽出來的類別**（純邏輯、不碰硬體，之後新增安全規則照這個模式寫）：
-  - `SlotJudge`（Models）：Slot 的 NG 判定（沒取到影像／分析失敗 ＝ NG、沒框到磨面 ＝ NG，或數值超出上下限）
+  - `SlotJudge`（Models）：Slot 的 NG 判定（沒取到影像／分析失敗 ＝ NG、沒框到磨面 ＝ NG、演算法判定沒磨 ＝ NG，或數值超出上下限）
   - `SlotReportApplier`（Models）：把流程回報套用到畫面 Slot（`ApplyFull` / `ApplyDryRun`），釘住「Value == 0 的回報何時略過」；MainViewModel 不要再自己寫這段
 - **測試用假軸**在 `Slot_Inspection.Tests\Fakes\`：`FakeAxis`（記錄被呼叫的指令）
 - 測試要快：不要在測試裡用 `Task.Delay(1)`（Windows 計時器最小單位約 15ms，會被拖慢），要「不等待」傳 `TimeSpan.Zero`

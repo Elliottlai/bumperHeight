@@ -19,6 +19,9 @@ public sealed class SlotInspectionProgress
 
     /// <summary>演算法分析失敗（例如模型載入失敗）。UI 同樣顯示紅色。</summary>
     public bool AnalysisFailed { get; init; }
+
+    /// <summary>演算法判定沒磨。UI 同樣顯示紅色。</summary>
+    public bool NotPolished { get; init; }
     public double MeanIntensity { get; init; }
     public double DistanceToRoiCenter { get; init; }
     public IReadOnlyList<System.Drawing.Rectangle> DefectBoundingBoxes { get; init; } = [];

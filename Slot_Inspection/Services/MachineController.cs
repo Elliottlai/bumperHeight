@@ -2513,6 +2513,8 @@ public sealed class MachineController : IDisposable
         bool noDetectionL = false;
         bool failedR = false;        // 演算法分析失敗（沒量到）
         bool failedL = false;
+        bool notPolishedR = false;   // 演算法判定沒磨
+        bool notPolishedL = false;
         double meanIntensityR = 0.0;
         double meanIntensityL = 0.0;
         double distanceToRoiCenterR = 0.0;
@@ -2545,16 +2547,19 @@ public sealed class MachineController : IDisposable
         // 寫入 CSV（FoupID=barcode，BumperPosition=相機編號，Layer=純數字，Value 已換算）→ 畫線圖存檔 → 準備畫面影像。
         // 一律在這條流程上依序呼叫（先 R 後 L），CSV 列的順序跟舊行為一樣固定。
         (double Area, bool IsNg, double Mean, double Dist, IReadOnlyList<System.Drawing.Rectangle> Boxes,
-            System.Windows.Media.Imaging.BitmapSource? UiImage, bool NoDetection, bool Failed) FinishSide(SideAnalysis a, ICamera cam, IntPtr buf0, string camName, string sideTag)
+            System.Windows.Media.Imaging.BitmapSource? UiImage, bool NoDetection, bool Failed, bool NotPolished) FinishSide(SideAnalysis a, ICamera cam, IntPtr buf0, string camName, string sideTag)
         {
             anySaved = true;
             double area = a.Alg.DetectedArea;
             // 沒框到磨面（圖上沒有綠色輪廓）一律 NG：面積此時是 0，若下限剛好是 0 只看數值會被誤判 OK
             bool noDetection = a.Alg.Success && a.Alg.NoDetection;
             bool failed = !a.Alg.Success;
-            bool isNg = SlotJudge.IsNg(failed, noDetection, area, _config.ValueLimitLow, _config.ValueLimitHigh);
+            bool notPolished = a.Alg.Success && a.Alg.NotPolished;
+            bool isNg = SlotJudge.IsNg(failed, noDetection, notPolished, area, _config.ValueLimitLow, _config.ValueLimitHigh);
             if (noDetection)
                 _logger.Warn($"[DryRun] {slotLabel} {sideTag} 演算法沒框到磨面（無綠色輪廓），判定 NG");
+            else if (notPolished)
+                _logger.Warn($"[DryRun] {slotLabel} {sideTag} 演算法判定沒磨（IsNotPolished），判定 NG");
             InspectionResultWriter.WriteSlotResult(
                 barcodeId,
                 area,
@@ -2590,7 +2595,7 @@ public sealed class MachineController : IDisposable
                 _logger.Warn($"[DryRun] {slotLabel} {sideTag} ALG 失敗({a.Alg.Message})，顯示原圖");
                 uiImage = BufferToBitmapSource(cam, buf0, _config.GetRoi(camName));
             }
-            return (area, isNg, a.Alg.MeanIntensity, a.Alg.DistanceToRoiCenter, a.Alg.DefectBoundingBoxes, uiImage, noDetection, failed);
+            return (area, isNg, a.Alg.MeanIntensity, a.Alg.DistanceToRoiCenter, a.Alg.DefectBoundingBoxes, uiImage, noDetection, failed, notPolished);
         }
 
         // 沒取到影像：跟分析失敗一樣是「沒量到」，CSV 也要留一筆 NG
@@ -2618,12 +2623,12 @@ public sealed class MachineController : IDisposable
 
             var swFinish = System.Diagnostics.Stopwatch.StartNew();
             if (anaR != null)
-                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR, failedR) =
+                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR, failedR, notPolishedR) =
                     FinishSide(anaR, _cameraRight!, bufRight![0], camRight, "R");
             else
                 (isNgR, failedR) = RecordNoImageNg(camRight, "R");
             if (anaL != null)
-                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL, failedL) =
+                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL, failedL, notPolishedL) =
                     FinishSide(anaL, _cameraLeft!, bufLeft![0], camLeft, "L");
             else
                 (isNgL, failedL) = RecordNoImageNg(camLeft, "L");
@@ -2635,7 +2640,7 @@ public sealed class MachineController : IDisposable
             if (anaR != null)
             {
                 var swFinishR = System.Diagnostics.Stopwatch.StartNew();
-                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR, failedR) =
+                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR, failedR, notPolishedR) =
                     FinishSide(anaR, _cameraRight!, bufRight![0], camRight, "R");
                 finishMs += swFinishR.ElapsedMilliseconds;
             }
@@ -2648,7 +2653,7 @@ public sealed class MachineController : IDisposable
             if (anaL != null)
             {
                 var swFinishL = System.Diagnostics.Stopwatch.StartNew();
-                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL, failedL) =
+                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL, failedL, notPolishedL) =
                     FinishSide(anaL, _cameraLeft!, bufLeft![0], camLeft, "L");
                 finishMs += swFinishL.ElapsedMilliseconds;
             }
@@ -2674,6 +2679,7 @@ public sealed class MachineController : IDisposable
                     IsNg = isNgL,
                     NoDetection = noDetectionL,
                     AnalysisFailed = failedL,
+                    NotPolished = notPolishedL,
                     MeanIntensity = meanIntensityL,
                     DistanceToRoiCenter = distanceToRoiCenterL,
                     DefectBoundingBoxes = defectBoxesL,
@@ -2692,6 +2698,7 @@ public sealed class MachineController : IDisposable
                     IsNg = isNgR,
                     NoDetection = noDetectionR,
                     AnalysisFailed = failedR,
+                    NotPolished = notPolishedR,
                     MeanIntensity = meanIntensityR,
                     DistanceToRoiCenter = distanceToRoiCenterR,
                     DefectBoundingBoxes = defectBoxesR,
