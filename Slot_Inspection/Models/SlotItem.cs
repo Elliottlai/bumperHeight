@@ -10,6 +10,7 @@ public sealed class SlotItem : ObservableObject
     private double _value;
     private bool _isNg;
     private bool _noDetection;
+    private bool _analysisFailed;
     private double _meanIntensity;
     private double _distanceToRoiCenter;
     private IReadOnlyList<Rect> _defectBoxes = [];
@@ -38,6 +39,13 @@ public sealed class SlotItem : ObservableObject
     {
         get => _noDetection;
         set => SetProperty(ref _noDetection, value);
+    }
+
+    /// <summary>演算法分析失敗（沒量到）。跟 <see cref="NoDetection"/> 一樣要獨立保存。</summary>
+    public bool AnalysisFailed
+    {
+        get => _analysisFailed;
+        set => SetProperty(ref _analysisFailed, value);
     }
 
     public double MeanIntensity

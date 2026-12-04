@@ -857,7 +857,7 @@ public sealed class MainViewModel : ObservableObject
     private void EvaluateAllSlots()
     {
         foreach (var slot in AreaA_Row1.Concat(AreaB_Row1))
-            slot.IsNg = SlotJudge.IsNg(slot.NoDetection, slot.Value, LowerLimit, UpperLimit);
+            slot.IsNg = SlotJudge.IsNg(slot.AnalysisFailed, slot.NoDetection, slot.Value, LowerLimit, UpperLimit);
 
         AreaA_Stats.Calculate(AreaA_Row1);
         AreaB_Stats.Calculate(AreaB_Row1);
@@ -2014,8 +2014,34 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private bool _aiModelWarningOpen; // 警告視窗開著時，X1+X2 感應器不能再觸發 RUN 疊出第二個視窗
+
+    /// <summary>跳出「AI 模型載入失敗」警告。用 BeginInvoke 延後顯示，不在呼叫端流程裡卡住。</summary>
+    private void ShowAiModelWarning(string detail)
+    {
+        if (_aiModelWarningOpen) return;
+        _aiModelWarningOpen = true;
+        Application.Current.Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try
+            {
+                MessageBox.Show(
+                    "AI 模型載入失敗，無法進行檢測，RUN 已停用。\n\n" +
+                    "請確認 Config\\Models\\bumperflat.dll 是否正確、未過期，更換後建議重開程式。\n\n" +
+                    $"詳細訊息：{detail}",
+                    "AI 模型載入失敗", MessageBoxButton.OK, MessageBoxImage.Error);
+            }
+            finally
+            {
+                _aiModelWarningOpen = false;
+            }
+        }));
+    }
+
     private async void OnRunInspection()
     {
+        if (_aiModelWarningOpen) return;
+
         // 注意：這個方法除了RUN按鈕，也會被 OnPlcTick 的 X1/X2 感應器持續觸發邏輯自動呼叫，
         // 所以記錄成中性的「開始量測」，不寫成「使用者按下RUN」，避免錯誤宣稱是手動操作。
         AuditLogger.Write(CurrentUser.Username, CurrentUser.Role, "開始量測 (RUN)");
@@ -2045,14 +2071,27 @@ public sealed class MainViewModel : ObservableObject
 
         var statusProgress = new Progress<string>(msg => StatusMessage = msg);
 
-        // ── MES 上報 Run（非阻塞）──
-        _ = _mesClient.ReportRunAsync()
-            .ContinueWith(_ => MesStatus = _mesClient.LastStatus,
-                TaskScheduler.FromCurrentSynchronizationContext());
-
         try
         {
             var ct = myCts.Token;
+
+            // ── AI 模型沒載入成功就不准 RUN：量不到的結果不能當成檢測過。
+            // 要放在任何軸移動、MES 上報之前；載入可能要幾秒，期間 STOP／EMO／光閘仍可透過 ct 中斷 ──
+            StatusMessage = "正在確認 AI 模型...";
+            string? aiModelError = await Task.Run(() => _machine.CheckAiModelAsync());
+            ct.ThrowIfCancellationRequested();
+            if (aiModelError != null)
+            {
+                StatusMessage = "⚠ AI 模型載入失敗，無法 RUN！請確認模型檔後再試";
+                AuditLogger.Write(CurrentUser.Username, CurrentUser.Role, "RUN 被擋下：AI 模型載入失敗");
+                ShowAiModelWarning(aiModelError);
+                return;
+            }
+
+            // ── MES 上報 Run（非阻塞）──
+            _ = _mesClient.ReportRunAsync()
+                .ContinueWith(_ => MesStatus = _mesClient.LastStatus,
+                    TaskScheduler.FromCurrentSynchronizationContext());
 
             // ── RUN 前置時間（讀條碼、MES 查料號等），供 DryRunAsync 結束的 [Timing] 摘要
             // 判定「含前置總計」是否超過客戶規定的整批秒數（CycleTimeTargetSec）用 ──
@@ -2899,6 +2938,12 @@ public sealed class MainViewModel : ObservableObject
                 // 每次初始化完成後強制重置，必須重新原點復歸才能 RUN
                 IsInitialized = false;
                 StatusMessage = "✔ 設備初始化成功！請按【原點復歸】才可繼續 RUN";
+
+                if (_machine.AiModelLoadError != null)
+                {
+                    StatusMessage = "⚠ AI 模型載入失敗，無法 RUN！請確認模型檔後再試";
+                    ShowAiModelWarning(_machine.AiModelLoadError);
+                }
             }
             else
             {
@@ -2995,6 +3040,7 @@ public sealed class MainViewModel : ObservableObject
             slot.ImageSource = null;
             slot.Value = 0;
             slot.NoDetection = false;
+            slot.AnalysisFailed = false;
             slot.IsNg  = false;
         }
 

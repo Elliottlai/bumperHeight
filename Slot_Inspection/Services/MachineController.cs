@@ -869,10 +869,12 @@ public sealed class MachineController : IDisposable
     /// 初始化最後一步：預先載入 AI 模型（<see cref="InspectionConfig.PreloadAiModelOnInit"/>），
     /// 讓程式重開後第一次 RUN 的第一個 Slot 不用再多等 2~3 秒載入模型。
     /// 放在其他初始化步驟都完成之後才做（載入期間會暫時切換工作目錄，不能跟相機等使用相對路徑的初始化同時進行）。
-    /// 失敗只記 log、不讓初始化失敗：RUN 時第一次分析會照舊再嘗試載入。
+    /// 失敗不讓初始化失敗（軸仍可復歸、手動操作），但會記在 <see cref="AiModelLoadError"/> 讓畫面警告；
+    /// RUN 前 <see cref="CheckAiModelAsync"/> 會再試一次，仍失敗就擋下。
     /// </summary>
     private async Task PreloadAiModelAsync(IProgress<string>? progress)
     {
+        AiModelLoadError = null;
         if (!_config.UseNewBumperAlgorithm || !_config.PreloadAiModelOnInit)
             return;
 
@@ -885,8 +887,34 @@ public sealed class MachineController : IDisposable
         }
         catch (Exception ex)
         {
-            _logger.Warn($"[S00] AI 模型預先載入失敗（不影響初始化，RUN 第一次分析時會再嘗試載入）：{ex.Message}");
+            AiModelLoadError = ex.Message;
+            _logger.Warn($"[S00] AI 模型預先載入失敗（不影響初始化，但 RUN 會被擋下直到載入成功）：{ex.Message}");
         }
+    }
+
+    /// <summary>最近一次載入 AI 模型的錯誤訊息；null 表示沒有錯誤。</summary>
+    public string? AiModelLoadError { get; private set; }
+
+    /// <summary>
+    /// RUN 前確認 AI 模型可用（已載入過會立刻返回，沒載入就當場載入）。回傳 null 表示可以 RUN，否則回傳錯誤訊息。
+    /// 模擬模式與舊演算法不需要模型，直接放行。
+    /// </summary>
+    public async Task<string?> CheckAiModelAsync()
+    {
+        if (SimulationMode || !_config.UseNewBumperAlgorithm)
+            return null;
+
+        try
+        {
+            await _bumperAlg.PreloadNewDetectorAsync();
+            AiModelLoadError = null;
+        }
+        catch (Exception ex)
+        {
+            AiModelLoadError = ex.Message;
+            _logger.Error(ex, "[RUN] AI 模型載入失敗，擋下本次 RUN");
+        }
+        return AiModelLoadError;
     }
 
     /// <summary>
@@ -2358,6 +2386,9 @@ public sealed class MachineController : IDisposable
         // 取像等待上限：舊行為固定等這麼久（當時假設曝光 100ms + 傳輸），
         // 現在收到相機「整張影像傳完」事件就提早結束，收不到才等滿（跟舊行為一樣）
         const int GrabWaitMs = 300;
+        // 超過 GrabWaitMs 還沒收到事件時，最多再等到這個時間；仍沒收到才認定「沒取到影像」（判 NG）。
+        // 實機平常約 270ms 收到，離 300ms 很近，不能一超過就判 NG
+        const int GrabTimeoutMs = 1000;
 
         // ── 根據 X12 / X13 判斷相機編號與板子側別 ──
         // X12=true → 板子在 R側 → RSlot；Left=C4, Right=C3
@@ -2409,11 +2440,13 @@ public sealed class MachineController : IDisposable
         // STEP 4: 等待曝光完成 + Sapera 把資料寫入 Buffer
         // 兩台相機都支援「整張影像傳完」事件計數時，收到就提早結束；否則（或設定關閉）照舊固定等 GrabWaitMs。
         string grabWaitNote;
+        int? framesR = null;   // 相機收到的影像張數；null = 這個模式無法得知
+        int? framesL = null;
         if (_config.CaptureWaitForFrameEvent
             && _cameraRight is cGM_Dalsa_1 frameCamR && _cameraLeft is cGM_Dalsa_1 frameCamL)
         {
             bool gotBoth = false;
-            while (swGrab.ElapsedMilliseconds < GrabWaitMs)
+            while (swGrab.ElapsedMilliseconds < GrabTimeoutMs)
             {
                 if (frameCamR.GetFramesSinceStart() > 0 && frameCamL.GetFramesSinceStart() > 0)
                 {
@@ -2423,6 +2456,8 @@ public sealed class MachineController : IDisposable
                 await Task.Delay(5, ct);
             }
             gotBoth = gotBoth || (frameCamR.GetFramesSinceStart() > 0 && frameCamL.GetFramesSinceStart() > 0);
+            framesR = frameCamR.GetFramesSinceStart();
+            framesL = frameCamL.GetFramesSinceStart();
             if (gotBoth)
             {
                 grabWaitNote = $"收到影像事件{swGrab.ElapsedMilliseconds}ms";
@@ -2430,12 +2465,10 @@ public sealed class MachineController : IDisposable
             else
             {
                 ctx.FrameEventTimeouts++;
-                grabWaitNote = $"⚠未收到影像事件，等滿{GrabWaitMs}ms";
-                if (ctx.FrameEventTimeouts == 1)
-                    _logger.Warn($"[DryRun] {slotLabel} 等待相機影像事件超過 {GrabWaitMs}ms 仍未收齊" +
-                                 $"（R 收到 {frameCamR.GetFramesSinceStart()} 張、L 收到 {frameCamL.GetFramesSinceStart()} 張），" +
-                                 "照舊直接讀取 Buffer（等同舊行為的固定等待）；本次 RUN 之後再發生只計次，不重複記錄。" +
-                                 "若影像出現殘缺或上一片的畫面，請把 CaptureWaitForFrameEvent 設為 false");
+                grabWaitNote = $"⚠未收到影像事件，等滿{GrabTimeoutMs}ms";
+                _logger.Warn($"[DryRun] {slotLabel} 等待相機影像事件超過 {GrabTimeoutMs}ms 仍未收齊" +
+                             $"（R 收到 {framesR} 張、L 收到 {framesL} 張），沒收到的那一側判定 NG，不讀 Buffer 裡的舊影像。" +
+                             "若相機實際正常卻一直出現此訊息，可把 CaptureWaitForFrameEvent 設為 false");
             }
         }
         else
@@ -2478,6 +2511,8 @@ public sealed class MachineController : IDisposable
         bool isNgL = false;
         bool noDetectionR = false;   // 演算法沒框到磨面（沒有綠色輪廓）
         bool noDetectionL = false;
+        bool failedR = false;        // 演算法分析失敗（沒量到）
+        bool failedL = false;
         double meanIntensityR = 0.0;
         double meanIntensityL = 0.0;
         double distanceToRoiCenterR = 0.0;
@@ -2488,12 +2523,14 @@ public sealed class MachineController : IDisposable
         // 存原圖 → AI 分析（AI 要讀原圖檔，所以原圖一定先存完）。沒有影像時回傳 null。
         async Task<SideAnalysis?> SaveAndAnalyzeAsync(ICamera? cam, IntPtr[]? buf, string camName, string sideTag)
         {
-            if (cam == null || buf == null || buf.Length == 0 || buf[0] == IntPtr.Zero)
+            // 沒收到影像時 Buffer 裡還是上一張，不能拿去分析
+            bool hasBuffer = cam != null && buf != null && buf.Length > 0 && buf[0] != IntPtr.Zero;
+            if (!SlotJudge.HasImage(hasBuffer, sideTag == "R" ? framesR : framesL))
                 return null;
 
             string path = ImagePathHelper.GetImagePath(barcodeId, $"{ts}_{barcodeId}_{camName}_{slotTag}.bmp", ImagePathHelper.ImageType.Original);
             var swSave = System.Diagnostics.Stopwatch.StartNew();
-            DryRunSaveBmp(cam, buf[0], path, _config.GetRoi(camName));
+            DryRunSaveBmp(cam!, buf![0], path, _config.GetRoi(camName));
             long saveMs = swSave.ElapsedMilliseconds;
             _logger.Info($"[DryRun] {slotLabel} 已存 {sideTag}({camName}): {path}");
 
@@ -2508,13 +2545,14 @@ public sealed class MachineController : IDisposable
         // 寫入 CSV（FoupID=barcode，BumperPosition=相機編號，Layer=純數字，Value 已換算）→ 畫線圖存檔 → 準備畫面影像。
         // 一律在這條流程上依序呼叫（先 R 後 L），CSV 列的順序跟舊行為一樣固定。
         (double Area, bool IsNg, double Mean, double Dist, IReadOnlyList<System.Drawing.Rectangle> Boxes,
-            System.Windows.Media.Imaging.BitmapSource? UiImage, bool NoDetection) FinishSide(SideAnalysis a, ICamera cam, IntPtr buf0, string camName, string sideTag)
+            System.Windows.Media.Imaging.BitmapSource? UiImage, bool NoDetection, bool Failed) FinishSide(SideAnalysis a, ICamera cam, IntPtr buf0, string camName, string sideTag)
         {
             anySaved = true;
             double area = a.Alg.DetectedArea;
             // 沒框到磨面（圖上沒有綠色輪廓）一律 NG：面積此時是 0，若下限剛好是 0 只看數值會被誤判 OK
             bool noDetection = a.Alg.Success && a.Alg.NoDetection;
-            bool isNg = SlotJudge.IsNg(noDetection, area, _config.ValueLimitLow, _config.ValueLimitHigh);
+            bool failed = !a.Alg.Success;
+            bool isNg = SlotJudge.IsNg(failed, noDetection, area, _config.ValueLimitLow, _config.ValueLimitHigh);
             if (noDetection)
                 _logger.Warn($"[DryRun] {slotLabel} {sideTag} 演算法沒框到磨面（無綠色輪廓），判定 NG");
             InspectionResultWriter.WriteSlotResult(
@@ -2552,7 +2590,17 @@ public sealed class MachineController : IDisposable
                 _logger.Warn($"[DryRun] {slotLabel} {sideTag} ALG 失敗({a.Alg.Message})，顯示原圖");
                 uiImage = BufferToBitmapSource(cam, buf0, _config.GetRoi(camName));
             }
-            return (area, isNg, a.Alg.MeanIntensity, a.Alg.DistanceToRoiCenter, a.Alg.DefectBoundingBoxes, uiImage, noDetection);
+            return (area, isNg, a.Alg.MeanIntensity, a.Alg.DistanceToRoiCenter, a.Alg.DefectBoundingBoxes, uiImage, noDetection, failed);
+        }
+
+        // 沒取到影像：跟分析失敗一樣是「沒量到」，CSV 也要留一筆 NG
+        (bool IsNg, bool Failed) RecordNoImageNg(string camName, string sideTag)
+        {
+            _logger.Warn($"[DryRun] {slotLabel} {sideTag}({camName}) 沒取到影像，判定 NG");
+            InspectionResultWriter.WriteSlotResult(barcodeId, 0.0, true, "",
+                bumperPosition: camName, layer: layerNum,
+                lowerSpec: _config.ValueLimitLow, upperSpec: _config.ValueLimitHigh);
+            return (true, true);
         }
 
         // 左右兩張：預設依序（先右後左，跟舊行為一樣）；ParallelAiAnalysis=true 時「存原圖+AI 分析」兩張同時進行，
@@ -2570,11 +2618,15 @@ public sealed class MachineController : IDisposable
 
             var swFinish = System.Diagnostics.Stopwatch.StartNew();
             if (anaR != null)
-                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR) =
+                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR, failedR) =
                     FinishSide(anaR, _cameraRight!, bufRight![0], camRight, "R");
+            else
+                (isNgR, failedR) = RecordNoImageNg(camRight, "R");
             if (anaL != null)
-                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL) =
+                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL, failedL) =
                     FinishSide(anaL, _cameraLeft!, bufLeft![0], camLeft, "L");
+            else
+                (isNgL, failedL) = RecordNoImageNg(camLeft, "L");
             finishMs += swFinish.ElapsedMilliseconds;
         }
         else
@@ -2583,18 +2635,26 @@ public sealed class MachineController : IDisposable
             if (anaR != null)
             {
                 var swFinishR = System.Diagnostics.Stopwatch.StartNew();
-                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR) =
+                (detectedAreaR, isNgR, meanIntensityR, distanceToRoiCenterR, defectBoxesR, uiImageRight, noDetectionR, failedR) =
                     FinishSide(anaR, _cameraRight!, bufRight![0], camRight, "R");
                 finishMs += swFinishR.ElapsedMilliseconds;
+            }
+            else
+            {
+                (isNgR, failedR) = RecordNoImageNg(camRight, "R");
             }
 
             anaL = await SaveAndAnalyzeAsync(_cameraLeft, bufLeft, camLeft, "L");
             if (anaL != null)
             {
                 var swFinishL = System.Diagnostics.Stopwatch.StartNew();
-                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL) =
+                (detectedAreaL, isNgL, meanIntensityL, distanceToRoiCenterL, defectBoxesL, uiImageLeft, noDetectionL, failedL) =
                     FinishSide(anaL, _cameraLeft!, bufLeft![0], camLeft, "L");
                 finishMs += swFinishL.ElapsedMilliseconds;
+            }
+            else
+            {
+                (isNgL, failedL) = RecordNoImageNg(camLeft, "L");
             }
         }
         long saveAnalyzeMs = Math.Max(0, swSaveAnalyzePhase.ElapsedMilliseconds - finishMs);
@@ -2604,7 +2664,7 @@ public sealed class MachineController : IDisposable
         {
             string statusText = $"({currentSlot}/{totalSlots}) {slotLabel}: 取像完成 ?";
 
-            if (uiImageLeft != null)
+            if (uiImageLeft != null || failedL)
             {
                 slotProgress.Report(new SlotInspectionProgress
                 {
@@ -2613,6 +2673,7 @@ public sealed class MachineController : IDisposable
                     Value = detectedAreaL,
                     IsNg = isNgL,
                     NoDetection = noDetectionL,
+                    AnalysisFailed = failedL,
                     MeanIntensity = meanIntensityL,
                     DistanceToRoiCenter = distanceToRoiCenterL,
                     DefectBoundingBoxes = defectBoxesL,
@@ -2621,7 +2682,7 @@ public sealed class MachineController : IDisposable
                 });
             }
 
-            if (uiImageRight != null)
+            if (uiImageRight != null || failedR)
             {
                 slotProgress.Report(new SlotInspectionProgress
                 {
@@ -2630,6 +2691,7 @@ public sealed class MachineController : IDisposable
                     Value = detectedAreaR,
                     IsNg = isNgR,
                     NoDetection = noDetectionR,
+                    AnalysisFailed = failedR,
                     MeanIntensity = meanIntensityR,
                     DistanceToRoiCenter = distanceToRoiCenterR,
                     DefectBoundingBoxes = defectBoxesR,
